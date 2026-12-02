@@ -57,6 +57,12 @@ export type Strings = {
   stateSpeaking: string
   stateMuted: string
   stateError: string
+  // головний вимикач мода (control.json `enabled`)
+  stateDisabled: string
+  disabledLine: string
+  powerOn: string
+  hintPowerOn: string
+  hintPowerOff: string
   // рядок стану в застосунку й повідомлення мода про слухача
   statusLine: (state: string) => string
   otherSessionSuffix: (title: string) => string
@@ -149,6 +155,7 @@ export type Strings = {
   cmdHere: string
   cmdLock: string
   cmdMute: string
+  cmdToggle: string
   cmdConfirm: string
   cmdCancel: string
   cmdSafe: string
@@ -165,7 +172,12 @@ export type Strings = {
   resSafeOff: string
   resMicOff: string
   resMicOn: string
+  resModOff: string
+  resModOn: string
   // вікно ⚙
+  setEnabled: string
+  enabledHint: string
+  ttsNeedEnable: string
   setLanguage: string
   setLanguageHint: string
   languageNames: Record<Lang, string>
@@ -295,6 +307,11 @@ const uk: Strings = {
   stateSpeaking: 'Озвучую',
   stateMuted: 'Mic off',
   stateError: 'Помилка',
+  stateDisabled: 'мод вимкнено',
+  disabledLine: 'Голосовий мод вимкнено: слухач не працює, озвучки й інструкції агенту немає.',
+  powerOn: '⏻ Увімкнути',
+  hintPowerOn: 'Увімкнути голосовий мод',
+  hintPowerOff: 'Вимкнути голосовий мод повністю: слухач, озвучення, інструкція агенту',
   statusLine: state => `Голос: ${state}`,
   otherSessionSuffix: title => ` → «${title}»`,
   lockedSuffix: ' 🔒',
@@ -387,6 +404,7 @@ const uk: Strings = {
   cmdHere: 'Голосові команди: слухати в цій сесії',
   cmdLock: 'Голосові команди: режим «Закріплено» / «Авто»',
   cmdMute: 'Голосові команди: вимкнути / увімкнути мікрофон',
+  cmdToggle: 'Голосовий мод: вимкнути / увімкнути повністю',
   cmdConfirm: 'Голосові команди: підтвердити, що чекає на картці',
   cmdCancel: 'Голосові команди: скасувати, що чекає на картці',
   cmdSafe: 'Голосові команди: безпечний режим (підтвердження лише мишкою чи текстом)',
@@ -403,6 +421,13 @@ const uk: Strings = {
   resSafeOff: 'Безпечний режим вимкнено: небезпечне можна підтвердити й голосом.',
   resMicOff: 'Мікрофон вимкнено.',
   resMicOn: 'Мікрофон увімкнено.',
+  resModOff: 'Голосовий мод вимкнено: слухач зупиняється, озвучки й інструкції агенту про неї більше немає.',
+  resModOn: 'Голосовий мод увімкнено.',
+  setEnabled: 'Голосовий мод',
+  enabledHint:
+    'Головний вимикач для всіх чатів. Вимкнено — слухач зупиняється (мікрофон і пам\'ять вільні), озвучки немає, ' +
+    'а в промпт агента нічого не додається. Налаштування й встановлене лишаються.',
+  ttsNeedEnable: 'Голосовий мод вимкнено — увімкніть його, щоб встановити озвучення.',
   setLanguage: 'Мова',
   setLanguageHint: 'Мова інтерфейсу й розпізнавання.',
   languageNames: { uk: 'Українська', en: 'English' },
@@ -557,6 +582,11 @@ const en: Strings = {
   stateSpeaking: 'Speaking',
   stateMuted: 'Mic off',
   stateError: 'Error',
+  stateDisabled: 'mod off',
+  disabledLine: 'The voice mod is off: no listener, no speech, no instruction for the agent.',
+  powerOn: '⏻ Turn on',
+  hintPowerOn: 'Turn the voice mod on',
+  hintPowerOff: 'Turn the voice mod off entirely: listener, speech, agent instruction',
   statusLine: state => `Voice: ${state}`,
   otherSessionSuffix: title => ` → «${title}»`,
   lockedSuffix: ' 🔒',
@@ -649,6 +679,7 @@ const en: Strings = {
   cmdHere: 'Voice commands: listen in this session',
   cmdLock: 'Voice commands: "Pinned" / "Auto" mode',
   cmdMute: 'Voice commands: mute / unmute the microphone',
+  cmdToggle: 'Voice mod: turn off / on entirely',
   cmdConfirm: 'Voice commands: confirm what the card is waiting for',
   cmdCancel: 'Voice commands: cancel what the card is waiting for',
   cmdSafe: 'Voice commands: safe mode (confirm only with the mouse or by typing)',
@@ -665,6 +696,13 @@ const en: Strings = {
   resSafeOff: 'Safe mode off: dangerous actions can be confirmed by voice too.',
   resMicOff: 'Microphone muted.',
   resMicOn: 'Microphone unmuted.',
+  resModOff: 'Voice mod turned off: the listener stops, and there is no more speech or speech instruction for the agent.',
+  resModOn: 'Voice mod turned on.',
+  setEnabled: 'Voice mod',
+  enabledHint:
+    'Master switch for all chats. Off — the listener stops (microphone and memory are freed), nothing is spoken, ' +
+    'and nothing is added to the agent prompt. Settings and installed parts stay.',
+  ttsNeedEnable: 'The voice mod is off — turn it on to install speech.',
   setLanguage: 'Language',
   setLanguageHint: 'Language of the interface and of recognition.',
   languageNames: { uk: 'Українська', en: 'English' },

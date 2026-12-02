@@ -545,4 +545,17 @@ with tempfile.TemporaryDirectory() as d:
     # Видалення: тека tts\ зникає цілком.
     assert inst.remove() is None
     assert not (home / "tts").exists() and inst.voices() == [] and not inst.installed()
+
+# Раннє «Клоде» малої моделі на короткій фразі важить більше, ніж велика модель, що
+# почула інше («Клоде» → «Лога.», diag 20:18:20): це голе «Клоде», а не сміття.
+assert L.trust_early_wake(True, 1.31)
+assert L.trust_early_wake(True, L.BARE_WAKE_MAX_S)
+assert not L.trust_early_wake(True, L.BARE_WAKE_MAX_S + 0.1)  # довга без активатора — ні
+assert not L.trust_early_wake(False, 1.0)  # без раннього збігу — ні
+
+# Застарілий звук: GPU зайнятий, черга росте (diag: до 45 с) — поки ніхто не говорить і
+# не диктує, скидаємо все, крім останніх STALE_KEEP_S; посеред фрази/диктовки — ні.
+assert L.stale_drop(L.STALE_QUEUE_S, busy=False) == 0
+assert L.stale_drop(10.0, busy=True) == 0
+assert L.stale_drop(10.0, busy=False) == 10.0 - L.STALE_KEEP_S
 print("words ok")

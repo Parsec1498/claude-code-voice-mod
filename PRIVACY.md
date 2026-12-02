@@ -19,8 +19,8 @@ block of the agent's answer is written to `speak.json` on your computer and turn
 by a local process (Piper); it is not sent anywhere. The only network traffic of this feature
 is the installation (the Piper package from PyPI) and voice files (from Hugging Face), each
 only after you press the button or choose a voice that is not yet on disk. While the feature
-is on, the agent's system prompt carries one extra section asking for that block; with it off
-the prompt is not changed.
+is on (and the microphone and the mod itself are on), the agent's system prompt carries one
+extra section asking for that block; otherwise the prompt is not changed.
 
 **Stored on your computer** (in `%USERPROFILE%\.claude\voice-mod`): settings (including the
 text of commands you allowed with «Don't ask again», which is also added to the filter model's

@@ -143,9 +143,28 @@ class Bus:
 
 BUS: Bus | None = None
 
+# Діагностика (тимчасова): control.json "diag": true → кожна подія, кожне розпізнавання і
+# затримка черги звуку — рядком JSON у diag.log поруч із bus.json (понад 5 МБ — у diag.log.1).
+DIAG: Path | None = None
+
+
+def diag(**fields) -> None:
+    if DIAG is None:
+        return
+    try:
+        if DIAG.exists() and DIAG.stat().st_size > 5_000_000:
+            os.replace(DIAG, DIAG.with_suffix(".log.1"))
+        now = time.time()
+        stamp = time.strftime("%H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
+        with open(DIAG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": stamp, **fields}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
 
 def emit(**event) -> None:
     print(json.dumps(event, ensure_ascii=False), flush=True)
+    diag(ev=event)
     if BUS is not None:
         BUS.on_emit(event)
 
@@ -355,6 +374,7 @@ LANG: dict[str, dict[str, str]] = {
         "ready": "скажіть «{wake}, …»",
         "say_send": "«{stop}» — відправити, «{cancel}» — скасувати",
         "no_stop": "не почув «{stop}» за {min} хв — скасовано",
+        "stale": "пропущено {sec:.0f} с звуку — розпізнавання не встигало (GPU зайнятий)",
         "on": "на",
         "ready_models": "моделі готові за {sec:.1f} с: {where}",
         "no_models": "старт без моделей: мікрофон вимкнено",
@@ -363,6 +383,7 @@ LANG: dict[str, dict[str, str]] = {
         "muted_exit": "мікрофон вимкнено",
         "loading": "завантажую моделі",
         "restart": "перезапуск",
+        "disabled": "голосовий мод вимкнено",
         "no_sessions": "жодної сесії Claude — вихід",
         "busy": "уже слухає інший процес",
         "start_error": "старт: {err}",
@@ -392,6 +413,7 @@ LANG: dict[str, dict[str, str]] = {
         "ready": "say “{wake}, …”",
         "say_send": "“{stop}” to send, “{cancel}” to cancel",
         "no_stop": "did not hear “{stop}” in {min} min — cancelled",
+        "stale": "skipped {sec:.0f} s of audio — recognition fell behind (GPU busy)",
         "on": "on",
         "ready_models": "models ready in {sec:.1f} s: {where}",
         "no_models": "started without models: microphone is off",
@@ -400,6 +422,7 @@ LANG: dict[str, dict[str, str]] = {
         "muted_exit": "microphone is off",
         "loading": "loading models",
         "restart": "restarting",
+        "disabled": "voice mod is off",
         "no_sessions": "no Claude sessions — exiting",
         "busy": "another process is already listening",
         "start_error": "start: {err}",
@@ -444,6 +467,27 @@ def cancel_due(at: float, done: float, since: float = 0.0) -> bool:
 def cancel_active(texts: list[str] | None, armed: bool, early_hit: bool) -> bool:
     """Чи є що скасовувати: диктовка (навіть порожня), ранній активатор чи очікування команди."""
     return texts is not None or armed or early_hit
+
+
+BARE_WAKE_MAX_S = 1.5  # фраза не довша — голе «Клоде», якщо мала модель уже його почула
+
+
+def trust_early_wake(early_hit: bool, sec: float) -> bool:
+    """Мала модель почула активатор на ранній перевірці, а велика на тій самій короткій фразі —
+    ні («Клоде» → «Лога.»): це голе «Клоде». Довга фраза без активатора у великої — сміття."""
+    return early_hit and sec <= BARE_WAKE_MAX_S
+
+
+STALE_QUEUE_S = 3.0  # черга звуку довша — GPU не встигає, реакції запізнюються
+STALE_KEEP_S = 1.0   # стільки свіжого звуку лишити (початок фрази, що саме звучить)
+
+
+def stale_drop(queue_s: float, busy: bool) -> float:
+    """Скільки секунд застарілого звуку скинути з черги: лише в паузі (не посеред фрази,
+    диктовки чи очікування команди) і лише коли черга довша за STALE_QUEUE_S."""
+    if busy or queue_s <= STALE_QUEUE_S:
+        return 0
+    return queue_s - STALE_KEEP_S
 
 
 def head(text: str, n: int = 160) -> str:
@@ -684,6 +728,7 @@ class Control:
         self.path = home / "control.json"
         self.mtime = -1.0
         self.muted = False
+        self.enabled = True  # головний вимикач мода: False — слухач виходить і мод його не піднімає
         self.restart = 0.0  # мітка (мс) останнього «перезапусти» від сесії
         self.cancel_at = 0.0  # мітка (мс) останнього натиску ✖ «скасувати команду»; не налаштування
         # Налаштування з вікна ⚙ мода — спільні для всіх сесій, як і muted.
@@ -703,6 +748,7 @@ class Control:
         self.speak_voice_en = ""   # … для англійських
         self.tts_install = 0.0     # мітка (мс) натиску «Встановити озвучення»; не налаштування
         self.tts_remove = 0.0      # мітка (мс) натиску «Видалити озвучення»; не налаштування
+        self.diag = False          # тимчасова діагностика → diag.log (див. diag())
         self.version = 0       # росте на кожній зміні налаштувань
 
     def poll(self) -> bool:
@@ -717,6 +763,7 @@ class Control:
         try:
             data = json.loads(self.path.read_text("utf-8"))
             muted = bool(data.get("muted"))
+            self.enabled = data.get("enabled") is not False
             self.restart = float(data.get("restart") or 0)
             self.cancel_at = num_of(data.get("cancelAt"))
             self.tts_install = num_of(data.get("ttsInstall"))
@@ -734,6 +781,7 @@ class Control:
             speak = data.get("speak") is True
             speak_voice_uk = text_of(data.get("speakVoiceUk"))
             speak_voice_en = text_of(data.get("speakVoiceEn"))
+            self.diag = data.get("diag") is True
         except (OSError, ValueError, TypeError, AttributeError):
             return False
         new = (beep, auto_end, wake, stop, cancel, prompt, hotwords, language, wake_model, model,
@@ -866,7 +914,7 @@ def main() -> int:
     def tr(key: str, **kw) -> str:
         return LANG[lang()][key].format(**kw)
 
-    global BUS
+    global BUS, DIAG
     if not args.file and not take_mutex(args.mutex):  # файл — перевірка, мікрофона не бере
         emit(t="state", state="busy", msg=tr("busy"))
         return BUSY_EXIT
@@ -1014,16 +1062,24 @@ def main() -> int:
         if control.beep in modes:
             beep(not args.no_beep, 880 if kind == "start" else 1320, 90 if kind == "start" else 80)
 
+    frames_in = [0]  # скільки кадрів дав мікрофон (пульс діагностики: чи звук іде взагалі)
+
     def on_audio(indata, _frames, _time, status):
         if status:
             emit(t="log", msg=tr("audio", status=status))
+        frames_in[0] += 1
         frames.put(indata[:, 0].copy())
 
     def transcribe(m, audio, **kw) -> str:
+        t0 = time.time()
         segs, _info = m.transcribe(
             audio, language=lang(), condition_on_previous_text=False,
             vad_filter=False, without_timestamps=True, **kw)
-        return " ".join(s.text.strip() for s in segs).strip()
+        text = " ".join(s.text.strip() for s in segs).strip()
+        diag(asr="small" if m is wake_model else "big", sec=round(len(audio) / RATE, 2),
+             ms=int((time.time() - t0) * 1000), queue_s=round(frames.qsize() * CHUNK / RATE, 2),
+             hot=kw.get("hotwords"), text=text)
+        return text
 
     class FileStream:
         """Файл замість мікрофона: усі кадри одразу в чергу + 2 с тиші."""
@@ -1056,6 +1112,7 @@ def main() -> int:
     last_state = None
     last_error: str | None = None  # текст останньої помилки: повернути її, коли змовкне озвучка
     born = time.time() * 1000
+    pulse_at = 0.0  # наступний пульс діагностики (diag.log)
     cancel_done = born  # остання оброблена мітка ✖; старший за запуск натиск не рахується
     muted_since: float | None = None
     last_alive_check = time.time()
@@ -1294,6 +1351,8 @@ def main() -> int:
         state("transcribing", tail(f"{' '.join(texts or [])}"))
         raw = big(audio, wake=True)
         hit, text = matcher.split(raw)
+        if not hit and not wake_known and trust_early_wake(early_hit, len(audio) / RATE):
+            hit, text = True, ""  # голе «Клоде»: мала модель його вже почула
         if not hit and not wake_known:
             emit(t="ignored", text=raw)  # мала модель почула активатор, велика — ні
             return
@@ -1367,6 +1426,7 @@ def main() -> int:
     try:
         while True:
             control.poll()
+            DIAG = home / "diag.log" if control.diag else None
             refresh_words()
             if BUS is not None:
                 BUS.beat()
@@ -1374,6 +1434,9 @@ def main() -> int:
             if control.restart > born:
                 state("off", tr("restart"))
                 return 0  # сесії побачать «off» і піднімуть нового
+            if not control.enabled:
+                state("off", tr("disabled"))
+                return 0  # мод вимкнено: сесії нового не піднімуть, поки не ввімкнуть
             now = time.time()
             if not args.file and now - last_alive_check > 10:
                 last_alive_check = now
@@ -1496,6 +1559,24 @@ def main() -> int:
                 time.sleep(0.05)
                 continue
             speaking = seg.buf is not None
+            if DIAG is not None and time.time() >= pulse_at:
+                # Пульс: чи йде звук із мікрофона, яка черга, що слухач зараз робить.
+                pulse_at = time.time() + 10
+                diag(pulse=frames_in[0], queue_s=round(frames.qsize() * CHUNK / RATE, 2),
+                     phrase=speaking, armed=armed, dictating=texts is not None,
+                     early_hit=early_hit, state=last_state[0] if last_state else None)
+            if not args.file:
+                # GPU не встигав — черга застарілого звуку: у паузі скидаємо її (лишаючи
+                # останню секунду), інакше реакції приходять із запізненням до хвилини.
+                drop = stale_drop(frames.qsize() * CHUNK / RATE,
+                                  speaking or texts is not None or armed or early_hit)
+                if drop:
+                    for _ in range(int(drop * RATE / CHUNK)):
+                        try:
+                            frames.get_nowait()
+                        except queue.Empty:
+                            break
+                    emit(t="log", msg=tr("stale", sec=drop))
             if texts is None and not speaking and not early_hit and time.time() >= error_until:
                 got = downloader.progress()
                 hint = (tr("download", name=got[0], gb=got[1] / 1e9) if got
@@ -1509,6 +1590,12 @@ def main() -> int:
                 continue
             was_quiet = seg.buf is None
             audio = seg.push(frame)
+            if DIAG is not None and (audio is not None or (was_quiet and seg.buf is not None)):
+                diag(phrase="end" if audio is not None else "start",
+                     sec=round(len(audio) / RATE, 2) if audio is not None else None,
+                     queue_s=round(frames.qsize() * CHUNK / RATE, 2),
+                     armed=time.time() < armed_until, dictating=texts is not None,
+                     early_hit=early_hit)
             if was_quiet and seg.buf is not None:
                 # Почалась нова фраза.
                 early_next, early_hit, live_next = 0, False, LIVE_EVERY_S

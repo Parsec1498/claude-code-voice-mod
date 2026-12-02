@@ -92,6 +92,9 @@ declare module 'claude-code' {
     'voice-mod': {
       status: VoiceStatus
       log: VoiceEntry[]
+      /** Мод увімкнено (control.json `enabled` ≠ false). Вимкнено — слухача нема, озвучки й
+       * розділу промпту теж, у рядку лише кнопка «увімкнути». */
+      enabled: boolean
       muted: boolean
       owner: VoiceOwner
       /** Власника закріплено (🔒): відправка в інших чатах його не перехоплює. */
@@ -128,8 +131,8 @@ declare module 'claude-code' {
        * null — живий слухач старої версії, що про озвучення не звітує. */
       tts: 'absent' | 'installing' | 'ready' | 'error' | null
       /** Чи є кому виконати кнопки ⚙ озвучення: слухач живий / запускається / вимкнений
-       * мікрофоном / не працює (тоді в ⚙ — підказка замість мертвої кнопки). */
-      listener: 'up' | 'starting' | 'muted' | 'down'
+       * мікрофоном / не працює / вимкнено разом із модом (тоді в ⚙ — підказка замість мертвої кнопки). */
+      listener: 'up' | 'starting' | 'muted' | 'down' | 'disabled'
       /** Голоси Piper, що вже на диску. */
       voices: string[]
     }

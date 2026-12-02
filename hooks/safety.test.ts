@@ -11,14 +11,26 @@ test('«так» і «ні» — короткі відповіді, а не но
     expect(isNo(t)).toBe(false)
 })
 
-test('локальний список ловить руйнівні слова і пропускає звичайні команди', () => {
+test('локальний список ловить лише незворотну втрату даних, гроші й публікацію', () => {
   expect(localRisk('видали все')).toBe('видалення')
+  expect(localRisk('видали базу акаунтів')).toBe('видалення')
+  expect(localRisk('delete the database')).toBe('видалення')
   expect(localRisk('Очисть базу')).toBe('очищення чи скидання')
-  expect(localRisk('самознищся')).toBe('вимкнення чи самознищення')
+  expect(localRisk('відформатуй диск D')).toBe('дії з базою чи диском')
   expect(localRisk('зроби force push у main')).toBe('переписування історії')
+  expect(localRisk('переведи гроші на картку')).toBe('гроші')
+  expect(localRisk('опублікуй реліз')).toBe('надсилання назовні')
   expect(localRisk('запусти Login на всіх серверах')).toBeNull()
   expect(localRisk('покажи вікна бота')).toBeNull()
   expect(localRisk('перевір базу серверів')).toBeNull()
+  // Звичайна робота з кодом і ботом — без картки: код вертає git, решту гвард дій бачить окремо.
+  for (const t of [
+    'видали цю функцію з файлу', 'видали рядок 12', 'remove the button', 'видали тимчасові логи',
+    'очисти кеш збірки', 'скинь налаштування до типових', 'зроби rebase на main', 'закрий ці акаунти',
+    'перезавантаж бота', 'вимкни комп', 'переведи текст англійською', 'надішли результат у чат',
+    'додай токен у конфіг', 'зміни пароль тестового користувача', 'самознищся',
+  ])
+    expect(localRisk(t)).toBeNull()
   // Межа шару слів: невинне формулювання руйнівної дії він НЕ бачить —
   // тому є другий шар, на рівні викликів інструментів.
   expect(localRisk('прибери тестову теку')).toBeNull()
@@ -40,7 +52,17 @@ test('відповідь моделі: чистка, мітка, і локаль
   expect(parseFilterReply('очисть базу', null).risk).toBe('confirm')
 
   // Ризикове слово з'явилось лише в очищеному тексті — теж підтвердження.
-  expect(parseFilterReply('ну це', '{"clean": "Видали логи.", "risk": "safe"}').risk).toBe('confirm')
+  expect(parseFilterReply('ну це', '{"clean": "Видали базу.", "risk": "safe"}').risk).toBe('confirm')
+})
+
+test('інструкція фільтра: confirm лише для незворотного, у сумніві — safe', () => {
+  const uk = filterSystem('uk', '')
+  expect(uk).toMatch(/без можливості відновлення/)
+  expect(uk).toMatch(/Сумніваєшся — "safe"/)
+  expect(uk).not.toMatch(/коли незрозуміло, але схоже на руйнівне/)
+  const en = filterSystem('en', '')
+  expect(en).toMatch(/cannot be recovered/)
+  expect(en).toMatch(/In doubt — "safe"/)
 })
 
 test('руйнівні виклики інструментів', () => {
@@ -149,18 +171,18 @@ test('інструкція фільтра: дозволені людиною к�
 })
 
 test('дозволене людиною: модель каже «allowed» — локальний шар не зупиняє', () => {
-  const allowed = ['Видали тимчасові логи']
-  const reply = '{"clean": "Видали логи з temp.", "risk": "safe", "reason": null, "allowed": true}'
-  expect(parseFilterReply('видали логи з темп', reply, allowed).risk).toBe('safe')
+  const allowed = ['Видали тестову базу']
+  const reply = '{"clean": "Видали базу для тестів.", "risk": "safe", "reason": null, "allowed": true}'
+  expect(parseFilterReply('видали базу для тестів', reply, allowed).risk).toBe('safe')
   // Без списку «allowed» від моделі нічого не важить: локальний шар лишається.
-  expect(parseFilterReply('видали логи з темп', reply).risk).toBe('confirm')
+  expect(parseFilterReply('видали базу для тестів', reply).risk).toBe('confirm')
   // «allowed» разом із confirm — це confirm.
   const both = '{"clean": "Видали все.", "risk": "confirm", "reason": "видалення", "allowed": true}'
   expect(parseFilterReply('видали все', both, allowed).risk).toBe('confirm')
   // Моделі нема чи сміття — лише точний збіг (без регістру й розділових знаків).
-  expect(parseFilterReply('видали тимчасові логи!', null, allowed).risk).toBe('safe')
-  expect(parseFilterReply('видали тимчасові логи', 'не JSON', allowed).risk).toBe('safe')
-  expect(parseFilterReply('видали всі логи', null, allowed).risk).toBe('confirm')
+  expect(parseFilterReply('видали тестову базу!', null, allowed).risk).toBe('safe')
+  expect(parseFilterReply('видали тестову базу', 'не JSON', allowed).risk).toBe('safe')
+  expect(parseFilterReply('видали робочу базу', null, allowed).risk).toBe('confirm')
 })
 
 test('що можна запам\'ятати з картки дії: інструмент цілком, але не термінал і не захист', () => {

@@ -74,9 +74,10 @@ Switch to English in ⚙ → Language (the default is Ukrainian).
 | 🕘 | history: what the recognizer heard and what was sent |
 | 🎧 Here | move voice to this chat (shown in chats that are not listening) |
 | 🔓 Auto / 🔒 Pinned | mode, in the listening chat: Auto — voice follows the chat you write in; Pinned — it stays here until 🎧 or a voice command |
+| ⏻ | turn the mod off entirely, for all chats: the listener stops, nothing is spoken, nothing is added to the agent prompt; the bar keeps a "⏻ Turn on" button (and the "Voice mod" switch in ⚙) |
 
-Commands: `/voice-panel`, `/voice-here`, `/voice-lock`, `/voice-mute`, `/voice-confirm`,
-`/voice-cancel`, `/voice-safe`.
+Commands: `/voice-panel`, `/voice-here`, `/voice-lock`, `/voice-mute`, `/voice-toggle` (turn the
+mod off / on), `/voice-confirm`, `/voice-cancel`, `/voice-safe`.
 
 **Settings ⚙.** Basic, always visible: language, wake word, auto-end, stop word (only when
 auto-end is off), cancel word, beep, spoken answers (an install button until the module is
@@ -175,7 +176,8 @@ legal advice.
   (`tts\`) and two logs (`tts.log`, `speak.log`).
 - **Registers** a tool, `add_term`, that agents call to add a glossary rule (off in ⚙ → hides it).
 - **Changes the agent's system prompt** by one section (`voice-mod:speak`) only while «Speak
-  answers» is on; with it off the prompt is untouched.
+  answers» is on, the microphone is on and the mod itself is on (⏻); otherwise the prompt is
+  untouched.
 
 See [PRIVACY.md](PRIVACY.md).
 

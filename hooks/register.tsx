@@ -143,6 +143,8 @@ const tts = atom({ plugin: 'voice-mod', key: 'tts' } as const, 'absent')
 const voices = atom({ plugin: 'voice-mod', key: 'voices' } as const, [])
 // Кнопки ⚙ озвучення виконує слухач: не працює — у ⚙ підказка замість мертвої кнопки.
 const listener = atom({ plugin: 'voice-mod', key: 'listener' } as const, 'down')
+// Головний вимикач мода (control.json `enabled: false` — вимкнено; нема поля — увімкнено).
+const enabled = atom({ plugin: 'voice-mod', key: 'enabled' } as const, true)
 
 // Короткі підписи для рядка панелі: він один, поруч іще останнє почуте й кнопки.
 const shortOf = (t: Strings, state: VoiceState): string =>
@@ -340,10 +342,10 @@ async function sendSpeak(
   await requestSpeak($, { seq: at, at, session: mySession, ...body })
 }
 
-/** stop — лише коли озвучення ввімкнене: вимкнене не пише жодного файлу (слухач і так
- * замовкає сам, щойно в control.json speak: false). */
+/** stop — лише коли мод і озвучення ввімкнені: вимкнене не пише жодного файлу (слухач і так
+ * замовкає сам, щойно в control.json speak: false, а з вимкненим модом — виходить). */
 async function stopSpeaking($: EngineInterface): Promise<void> {
-  if ((await read($, settings)).speak) await sendSpeak($, { stop: true })
+  if ((await read($, enabled)) && (await read($, settings)).speak) await sendSpeak($, { stop: true })
 }
 
 async function readJson($: EngineInterface, path: string): Promise<string | null> {
@@ -564,7 +566,30 @@ async function switchChat($: EngineInterface, t: Strings, rest: string, seq: num
   await note($, t.noteChatSwitched(chat.title, text)) // саме перемикання сповістить тік
 }
 
-type Control = { muted?: boolean; safeMode?: boolean; restart?: number; cancelAt?: number; ttsInstall?: number; ttsRemove?: number } & Partial<VoiceSettings>
+type Control = { enabled?: boolean; muted?: boolean; safeMode?: boolean; restart?: number; cancelAt?: number; ttsInstall?: number; ttsRemove?: number; diag?: boolean } & Partial<VoiceSettings>
+
+// Діагностика (тимчасова): control.json "diag": true → шлях кожної голосової команди в цій
+// сесії (власник, фільтр, mainTurn, результат submit) рядком JSON у diag-mod-<сесія>.log —
+// останні DIAG_KEEP рядків; кожна сесія пише свій файл (у $.fs нема дописування).
+let isDiag = false
+const DIAG_KEEP = 300
+const diagLines: string[] = []
+let diagWriting: Promise<void> = Promise.resolve()
+
+function modDiag($: EngineInterface, fields: Record<string, unknown>): void {
+  if (!isDiag) return
+  diagWriting = diagWriting
+    .then(async () => {
+      const now = await $.clock.now()
+      const t = new Date(now)
+      const stamp = `${t.toTimeString().slice(0, 8)}.${String(now % 1000).padStart(3, '0')}`
+      diagLines.push(JSON.stringify({ t: stamp, mainTurn, midTurn: midTurn.length, ...fields }))
+      if (diagLines.length > DIAG_KEEP) diagLines.splice(0, diagLines.length - DIAG_KEEP)
+      const p = await paths($)
+      await $.fs.write(`${p.home}\\diag-mod-${mySession}.log`, `${diagLines.join('\n')}\n`)
+    })
+    .catch(() => {})
+}
 
 /** control.json → налаштування; невідоме чи бите значення — дефолт. */
 export function settingsOf(c: Control): VoiceSettings {
@@ -631,6 +656,29 @@ async function setMuted($: EngineInterface, value: boolean): Promise<void> {
   await update($, muted, () => value)
 }
 
+/**
+ * Головний вимикач мода — для всіх сесій (control.json). Вимкнено: слухач виходить (`enabled:
+ * false` бачить новий слухач, `restart` — і старої версії), тік його не піднімає, рядок стану
+ * лише з кнопкою «увімкнути», озвучки й розділу промпту нема. Увімкнули тут — голос сюди ж.
+ */
+async function setEnabled($: EngineInterface, value: boolean): Promise<void> {
+  if (!value) await stopSpeaking($).catch(() => {}) // поки ще ввімкнено — інакше stop не піде
+  await writeControl($, value ? { enabled: true } : { enabled: false, restart: await $.clock.now() })
+  await update($, enabled, () => value)
+  $.ui.invalidate('tool.describe') // add_term ховається разом із модом
+  if (value) {
+    lastSpawnAt = 0
+    statusKey = '' // рядок стану застосунку — наново на найближчому тіку
+    await claim($, 'explicit', 'button').catch(() => {})
+  }
+}
+
+/** Розділ промпту про блок «🔊» потрібен, лише коли озвучка справді може прозвучати:
+ * мод увімкнено, озвучення ввімкнене і мікрофон не вимкнено (вимкненим слухач не говорить). */
+async function isSpeechLive($: EngineInterface): Promise<boolean> {
+  return (await read($, enabled)) && !(await read($, muted)) && (await read($, settings)).speak
+}
+
 /** Рядки мовою з налаштувань (її оновлює тік і сам ⚙). */
 async function strings($: EngineInterface): Promise<Strings> {
   return STR[(await read($, settings)).language]
@@ -694,9 +742,15 @@ async function tick($: EngineInterface): Promise<void> {
   }
   const isMuted = control.muted === true
   const isSafe = control.safeMode !== false
+  const isEnabled = control.enabled !== false
+  if ((await read($, enabled)) !== isEnabled) {
+    await update($, enabled, () => isEnabled)
+    $.ui.invalidate('tool.describe') // вимкнули чи ввімкнули в іншому чаті
+  }
   if ((await read($, muted)) !== isMuted) await update($, muted, () => isMuted)
   if ((await read($, safeMode)) !== isSafe) await update($, safeMode, () => isSafe)
   const set = settingsOf(control)
+  isDiag = control.diag === true
   if (JSON.stringify(await read($, settings)) !== JSON.stringify(set)) await update($, settings, () => set)
   const t = STR[set.language]
   if (commandsLang !== set.language) await registerCommands($, set.language) // мову змінили ззовні
@@ -730,6 +784,22 @@ async function tick($: EngineInterface): Promise<void> {
   const gen = await read($, glossaryGen)
   if (gen?.state === 'running' && now - gen.at > GEN_TIMEOUT_MS) {
     await update($, glossaryGen, () => ({ ...gen, state: 'error' as const, msg: t.genTimeout }))
+  }
+
+  if (!isEnabled) {
+    // Мод вимкнено: слухача не піднімаємо (живий вийде сам на `enabled: false` / `restart`),
+    // голос нікому не належить, події шини пропускаємо — увімкнуть, старе не повториться.
+    if ((await read($, listener)) !== 'disabled') await update($, listener, () => 'disabled')
+    const off = await read($, status)
+    if (off.state !== 'off' || off.msg !== null) await update($, status, () => ({ state: 'off' as const, msg: null }))
+    const line = `⏻ ${t.statusLine(t.stateDisabled)}`
+    if (line !== statusKey) {
+      statusKey = line
+      $.ui.status(line)
+    }
+    if (bus) lastSeq = bus.seq
+    seenOwner = undefined // увімкнуть — зміна власника за час простою не сповіщається
+    return
   }
 
   // Мікрофон вимкнено — слухача не піднімаємо зовсім (живий сам вийде за хвилину).
@@ -793,6 +863,9 @@ async function tick($: EngineInterface): Promise<void> {
   for (const ev of bus.events) {
     if (ev.seq <= lastSeq) continue
     if (ev.seq === skipSeq || ev.seq === o?.handoff?.seq) continue // передана зміною чату — вже в черзі
+    if (ev.kind === 'command' || ev.kind === 'cancelled') {
+      modDiag($, { step: 'bus', kind: ev.kind, seq: ev.seq, text: ev.text, who, owner: o?.session ?? null, ownerAgeMs: o ? now - o.at : null })
+    }
     if (ev.kind === 'command' && who === 'me' && typeof ev.text === 'string' && ev.text.trim()) {
       queue.push({ text: ev.text.trim(), seq: ev.seq, isHandoff: false })
     }
@@ -830,10 +903,14 @@ function heardOf(t: Strings, text: string, raw: string | null): string {
 function submitVoice($: EngineInterface, t: Strings, text: string, raw: string | null): void {
   if (mainTurn !== null) {
     midTurn.push({ text, raw })
+    modDiag($, { step: 'queued-mid-turn', text })
     return
   }
+  modDiag($, { step: 'submit', text })
   // Не чекаємо: submit резолвиться лише зі стартом ходу, а тік має йти далі.
-  void $.prompt.submit({ text: `${VOICE_MARK} ${text}${heardOf(t, text, raw)}`, asUser: true }).catch(() => {})
+  void $.prompt.submit({ text: `${VOICE_MARK} ${text}${heardOf(t, text, raw)}`, asUser: true })
+    .then(r => modDiag($, { step: 'submit-done', result: r }))
+    .catch(err => modDiag($, { step: 'submit-failed', error: String(err) }))
 }
 
 /** Команди з черги посеред ходу — одним блоком у контекст результату інструмента.
@@ -843,6 +920,7 @@ async function deliverMidTurn<R extends { context?: readonly string[] }>($: Engi
   await update($, guarded, () => true)
   const sent = midTurn.splice(0)
   if (!sent.length) return r // паралельний виклик уже забрав
+  modDiag($, { step: 'delivered-mid-turn', count: sent.length })
   const block = sent
     .map(c => `${VOICE_MARK} ${t.midTurnCommand(c.text)}${heardOf(t, c.text, c.raw)}`)
     .join('\n\n')
@@ -944,8 +1022,10 @@ async function handleCommand($: EngineInterface, cmd: Queued): Promise<void> {
   const raw = cmd.text
   const set = await read($, settings)
   const t = STR[set.language]
+  modDiag($, { step: 'handle', seq: cmd.seq, handoff: cmd.isHandoff, owner: await read($, owner), pending: Boolean(await read($, pending)), filterMode: set.filterMode })
   if (!cmd.isHandoff && (await read($, owner)) !== 'me') {
     // Сказана, поки голос переходив в інший чат: тут їй уже не місце, а туди вона не дійде.
+    modDiag($, { step: 'drop-not-owner', seq: cmd.seq })
     await note($, t.noteNotOwner(raw))
     $.ui.toast(t.noteNotOwner(raw))
     return
@@ -965,6 +1045,7 @@ async function handleCommand($: EngineInterface, cmd: Queued): Promise<void> {
   if (rest !== null) return switchChat($, t, rest, cmd.seq)
   // «off» — без моделі: лише локальний список; «clean» — не додаємо «(розпізнано: …)».
   const f = set.filterMode === 'off' ? parseFilterReply(raw, null, allowedCommands(set)) : await filterCommand($, raw, set)
+  modDiag($, { step: 'filter', seq: cmd.seq, risk: f.risk, reason: f.reason ?? null, clean: f.clean })
   if (f.risk === 'confirm') {
     const at = await $.clock.now()
     await update($, pending, () => ({
@@ -1015,6 +1096,7 @@ async function registerCommands($: EngineInterface, lang: Lang): Promise<void> {
   await $.command.register({ name: 'voice-here', description: t.cmdHere })
   await $.command.register({ name: 'voice-lock', description: t.cmdLock })
   await $.command.register({ name: 'voice-mute', description: t.cmdMute })
+  await $.command.register({ name: 'voice-toggle', description: t.cmdToggle })
   await $.command.register({ name: 'voice-confirm', description: t.cmdConfirm })
   await $.command.register({ name: 'voice-cancel', description: t.cmdCancel })
   await $.command.register({ name: 'voice-safe', description: t.cmdSafe })
@@ -1108,7 +1190,7 @@ async function applyGenerated($: EngineInterface, reply: string): Promise<void> 
 async function addTerm($: EngineInterface, heard: unknown, write: unknown): Promise<{ result: string } | { deny: string }> {
   const set = await read($, settings)
   const t = STR[set.language]
-  if (!set.autoTerms) return { deny: t.termsOff }
+  if (!set.autoTerms || !(await read($, enabled))) return { deny: t.termsOff }
   const rule = checkRule(heard, write)
   if (typeof rule === 'string') return { deny: rule }
   const p = await paths($)
@@ -1173,6 +1255,9 @@ async function bootOnce($: EngineInterface): Promise<void> {
   }
   const set = settingsOf(control)
   await update($, settings, () => set)
+  // Вимикач і мікрофон — теж одразу: розділ промпту від них залежить ще до першого тіку.
+  await update($, enabled, () => control.enabled !== false)
+  await update($, muted, () => control.muted === true)
   await registerCommands($, set.language)
   void $.tool
     .register({
@@ -1220,7 +1305,7 @@ async function speakAnswer($: EngineInterface, answer: string): Promise<void> {
   if (block === null) return
   await boot($)
   const set = await read($, settings)
-  if (!set.speak) return
+  if (!set.speak || !(await read($, enabled))) return
   const p = await paths($)
   if (ownerOf(await readOwner($, p), mySession, await $.clock.now()) !== 'me') return
   const text = cleanForSpeech(block)
@@ -1354,14 +1439,15 @@ export const register: Register = on => {
     return addTerm($, args.heard, args.write)
   })
 
-  // Вимкнено в ⚙ — інструмент ховається за ToolSearch, а опис каже, що кликати не треба.
+  // Вимкнено в ⚙ (чи вимкнено весь мод) — інструмент ховається за ToolSearch, а опис каже, що кликати не треба.
   on('tool.describe', { tool: ADD_TERM }, async ($, e, next) => {
     const d = await next(e)
-    if ((await read($, settings)).autoTerms) return d
+    if ((await read($, settings)).autoTerms && (await read($, enabled))) return d
     return { description: `DISABLED by the user in the voice settings — do not call. ${d.description}`, isDeferred: true }
   })
 
   on('turn.complete', async ($, e, next) => {
+    modDiag($, { step: 'turn.complete', turnId: e.turnId, agentId: e.agentId ?? null, reason: e.reason })
     // Кінець ходу головного циклу (і перерваного теж): чого не встигли доставити
     // посеред ходу — відправити як звичайно, по черзі. Кінець ходу субагента — не кінець.
     if (!e.agentId && e.turnId === mainTurn) {
@@ -1384,14 +1470,15 @@ export const register: Register = on => {
     return done
   })
 
-  // Озвучення ввімкнене — інструкція про блок «🔊» ОСТАННІМ розділом (session: текст залежить від мови).
-  // Збій не йде в рушій: без розділу промпт лишається таким, як його склав рушій.
+  // Озвучка може прозвучати (мод і озвучення ввімкнені, мікрофон не вимкнено) — інструкція про блок
+  // «🔊» ОСТАННІМ розділом (session: текст залежить від мови). Збій не йде в рушій: без розділу
+  // промпт лишається таким, як його склав рушій.
   on('prompt.compose', async ($, e, next) => {
     const done = await next(e)
     try {
       await boot($)
+      if (!(await isSpeechLive($))) return done
       const set = await read($, settings)
-      if (!set.speak) return done
       return { sections: [...done.sections, { id: 'voice-mod:speak', text: speakSection(set.language), scope: 'session' as const }] }
     } catch {
       return done
@@ -1399,6 +1486,7 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
+    modDiag($, { step: 'turn.start', turnId: e.turnId, agentId: e.agentId ?? null })
     if (!e.agentId) {
       mainTurn = e.turnId
       if (e.text.trimStart().startsWith(VOICE_MARK)) await update($, guarded, () => true)
@@ -1466,6 +1554,14 @@ export const register: Register = on => {
     return { text: next ? t.resMicOff : t.resMicOn }
   })
 
+  on('command.run', { command: 'voice-toggle' }, async $ => {
+    await boot($)
+    const next = !(await read($, enabled))
+    await setEnabled($, next)
+    const t = await strings($)
+    return { text: next ? t.resModOn : t.resModOff }
+  })
+
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e) // опитування в рядку важливіше
@@ -1483,6 +1579,20 @@ export const register: Register = on => {
     const set = await read($, settings)
     const t = STR[set.language]
     const wakeWord = firstWord(set.wake, firstWord(DEFAULT_WORDS[set.language].wake, ''))
+
+    if (!(await read($, enabled))) {
+      // Мод вимкнено: один блідий рядок і кнопка «увімкнути» — більше нічого.
+      return (
+        <Box flexDirection="row" alignItems="center" columnGap={1}>
+          <Text color="inactive">●</Text>
+          <Text key="disabled" size="footnote" dimColor wrap="truncate-end">
+            {t.disabledLine}
+          </Text>
+          <Box flexGrow={1} />
+          <Button key="power" label={t.powerOn} plain onPress={() => void setEnabled($, true).catch(() => {})} />
+        </Box>
+      )
+    }
 
     // У рядку — лише останнє почуте; решта журналу — панеллю за кнопкою 🕘.
     const heard = [...list].reverse().find(it => it.kind === 'command' || it.kind === 'ignored' || it.kind === 'cancelled')
@@ -1548,6 +1658,12 @@ export const register: Register = on => {
         glyph: '🕘',
         hint: isHistory ? t.hintHistoryHide : t.hintHistoryShow,
         press: () => setHistory($, !isHistory),
+      },
+      {
+        key: 'power',
+        glyph: '⏻',
+        hint: t.hintPowerOff,
+        press: () => setEnabled($, false),
       },
     ]
     const scope = (key: string) => `voice-hint-${key}`
@@ -1711,7 +1827,9 @@ export const register: Register = on => {
     const ttsWait =
       ttsState === 'ready' || ttsState === 'installing'
         ? null
-        : up === 'muted'
+        : up === 'disabled'
+          ? t.ttsNeedEnable
+          : up === 'muted'
           ? t.ttsNeedUnmute
           : up === 'starting'
             ? t.starting
@@ -1793,8 +1911,19 @@ export const register: Register = on => {
       </Box>
     )
     const isAdvanced = await read($, advancedOpen)
+    const isEnabled = await read($, enabled)
     return (
       <Box flexDirection="column">
+        {row(
+          'enabled',
+          t.setEnabled,
+          <Button
+            key="enabled"
+            label={isEnabled ? t.on : t.off}
+            onPress={() => void setEnabled($, !isEnabled).catch(() => {})}
+          />,
+          t.enabledHint,
+        )}
         {row(
           'language',
           t.setLanguage,

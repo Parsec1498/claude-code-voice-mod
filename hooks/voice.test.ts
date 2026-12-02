@@ -527,12 +527,12 @@ const allowedOf = (fs: Map<string, string>): unknown => JSON.parse(fs.get(CONTRO
 
 test('☑ «Не питати більше» на картці команди: схожа команда далі йде без картки', { timeoutMs: 15000 }, async ($, on) => {
   const w = world(on, 'A', { [BUS]: bus(T0, 1, []) }, {
-    'видали тимчасові логи': { clean: 'Видали тимчасові логи.', risk: 'confirm', reason: 'видалення' },
-    'видали логи з темп': { clean: 'Видали логи з temp.', risk: 'safe', allowed: true },
+    'видали тестову базу': { clean: 'Видали тестову базу.', risk: 'confirm', reason: 'видалення' },
+    'видали базу для тестів': { clean: 'Видали базу для тестів.', risk: 'safe', allowed: true },
   })
   await $.session.start(START)
   await w.clock.advance(500)
-  w.fs.set(BUS, bus(T0 + 500, 2, [{ seq: 2, kind: 'command', text: 'видали тимчасові логи' }]))
+  w.fs.set(BUS, bus(T0 + 500, 2, [{ seq: 2, kind: 'command', text: 'видали тестову базу' }]))
   await w.clock.advance(500)
   const ui = await $.ui.mount(BAND)
   expect(await ui.find({ text: /☐ Не питати більше/ })).toBeDefined()
@@ -541,14 +541,14 @@ test('☑ «Не питати більше» на картці команди: �
   await w.clock.advance(2000)
   await ui.press({ key: 'yes' })
   await ui.unmount()
-  expect(w.submitted).toEqual(['🎙 Видали тимчасові логи.\n(розпізнано: «видали тимчасові логи»)'])
-  expect(allowedOf(w.fs)).toEqual([{ kind: 'command', text: 'Видали тимчасові логи.' }])
+  expect(w.submitted).toEqual(['🎙 Видали тестову базу.\n(розпізнано: «видали тестову базу»)'])
+  expect(allowedOf(w.fs)).toEqual([{ kind: 'command', text: 'Видали тестову базу.' }])
 
   // Інакше сказане — модель бачить дозволене в інструкції й каже allowed; локальний «видал» не зупиняє.
-  w.fs.set(BUS, bus(T0 + 5000, 3, [{ seq: 3, kind: 'command', text: 'видали логи з темп' }]))
+  w.fs.set(BUS, bus(T0 + 5000, 3, [{ seq: 3, kind: 'command', text: 'видали базу для тестів' }]))
   await w.clock.advance(500)
-  expect(w.calls.at(-1)?.system).toContain('«Видали тимчасові логи.»')
-  expect(w.submitted.at(-1)).toBe('🎙 Видали логи з temp.\n(розпізнано: «видали логи з темп»)')
+  expect(w.calls.at(-1)?.system).toContain('«Видали тестову базу.»')
+  expect(w.submitted.at(-1)).toBe('🎙 Видали базу для тестів.\n(розпізнано: «видали базу для тестів»)')
 })
 
 test('☑ «Не питати більше» запам\'ятовує лише разом із кнопкою «Так», не голосом', { timeoutMs: 15000 }, async ($, on) => {
@@ -1091,7 +1091,7 @@ test('мова з control.json: рядок англійською, ⚙ пере�
   const w = world(on, 'A', { [BUS]: bus(T0, 1, []), [CONTROL]: '{"language":"en"}' })
   await $.session.start(START)
   await w.clock.advance(500)
-  expect(w.commands).toHaveLength(7)
+  expect(w.commands).toHaveLength(8)
   expect(w.commands.every(c => /^[ -~]+$/.test(c.description))).toBe(true) // описи англійською
 
   const band = await $.ui.mount(BAND)
@@ -1103,10 +1103,10 @@ test('мова з control.json: рядок англійською, ⚙ пере�
   await ui.select({ key: 'language', value: 'uk' })
   await ui.unmount()
   expect(JSON.parse(w.fs.get(CONTROL) ?? '{}').language).toBe('uk')
-  expect(w.commands).toHaveLength(14) // сім команд наново, вже українськими описами
-  expect(w.commands.slice(7).some(c => /Голосові команди/.test(c.description))).toBe(true)
+  expect(w.commands).toHaveLength(16) // вісім команд наново, вже українськими описами
+  expect(w.commands.slice(8).some(c => /Голосові команди/.test(c.description))).toBe(true)
   await w.clock.advance(500)
-  expect(w.commands).toHaveLength(14) // тік не плодить повторів
+  expect(w.commands).toHaveLength(16) // тік не плодить повторів
   expect(await band.find({ text: /Слухаю/ })).toBeDefined()
   expect(await band.find({ text: /Скажіть «Клоде, …»/ })).toBeDefined()
   await band.unmount()
@@ -1116,11 +1116,11 @@ test('мову змінили у control.json ззовні — команди п
   const w = world(on, 'A', { [BUS]: bus(T0, 1, []) })
   await $.session.start(START)
   await w.clock.advance(500)
-  expect(w.commands).toHaveLength(7)
+  expect(w.commands).toHaveLength(8)
   w.fs.set(CONTROL, '{"language":"en"}')
   await w.clock.advance(500)
-  expect(w.commands).toHaveLength(14)
-  expect(w.commands.slice(7).every(c => /^[ -~]+$/.test(c.description))).toBe(true)
+  expect(w.commands).toHaveLength(16)
+  expect(w.commands.slice(8).every(c => /^[ -~]+$/.test(c.description))).toBe(true)
 })
 
 test('порожнє стоп-слово = дефолт мови: «Done» для en, «Роби» для uk', { timeoutMs: 15000 }, async ($, on) => {
@@ -1223,12 +1223,12 @@ test('режим «off»: модель не кличемо, ризик — ли�
   const w = world(on, 'A', { [BUS]: bus(T0, 1, []), [CONTROL]: '{"filterMode":"off"}' })
   await $.session.start(START)
   await w.clock.advance(500)
-  w.fs.set(BUS, bus(T0 + 500, 2, [{ seq: 2, kind: 'command', text: 'видали логи' }]))
+  w.fs.set(BUS, bus(T0 + 500, 2, [{ seq: 2, kind: 'command', text: 'видали базу' }]))
   await w.clock.advance(500)
   expect(w.calls).toHaveLength(0)
   expect(w.submitted).toEqual([])
   const band = await $.ui.mount(BAND)
-  expect(await band.find({ text: /видали логи/ })).toBeDefined()
+  expect(await band.find({ text: /видали базу/ })).toBeDefined()
   await band.unmount()
 
   w.fs.set(CONTROL, '{"filterMode":"off"}')
@@ -1705,6 +1705,64 @@ test('prompt.compose: озвучення ввімкнене — остання �
   const en = (await $.prompt.compose(COMPOSE_INPUT)).sections
   expect(en[en.length - 1]?.text).toContain('🔊 Speak:')
   expect((await $.prompt.compose(COMPOSE_INPUT)).sections).toEqual(en) // двічі поспіль — той самий текст (кеш)
+})
+
+test('prompt.compose: мікрофон вимкнено чи мод вимкнено — розділу озвучення нема', async ($, on) => {
+  const w = world(on, 'A', { [BUS]: bus(T0, 1, []), [CONTROL]: JSON.stringify({ speak: true, muted: true }) })
+  on('prompt.compose', async () => ({ sections: BASE_SECTIONS }))
+  await $.session.start(START)
+  expect((await $.prompt.compose(COMPOSE_INPUT)).sections).toEqual(BASE_SECTIONS) // ще до першого тіку
+
+  w.fs.set(CONTROL, JSON.stringify({ speak: true }))
+  await w.clock.advance(500)
+  const live = (await $.prompt.compose(COMPOSE_INPUT)).sections
+  expect(live[live.length - 1]).toMatchObject({ id: 'voice-mod:speak' })
+
+  w.fs.set(CONTROL, JSON.stringify({ speak: true, enabled: false }))
+  await w.clock.advance(500)
+  expect((await $.prompt.compose(COMPOSE_INPUT)).sections).toEqual(BASE_SECTIONS)
+})
+
+test('мод вимкнено: слухача не піднімає, команди шини не йдуть, озвучки нема, рядок — лише «увімкнути»', { timeoutMs: 15000 }, async ($, on) => {
+  // Шина мертва (давня) — увімкнений мод підняв би слухача.
+  const w = world(on, 'A', { [BUS]: bus(T0 - 60_000, 1, [], 'off'), [CONTROL]: JSON.stringify({ enabled: false, speak: true }) })
+  await $.session.start(START)
+  await w.clock.advance(500)
+  expect(w.spawned).toEqual([])
+
+  w.fs.set(BUS, bus(T0 + 500, 2, [{ seq: 2, kind: 'command', text: 'запусти бота' }]))
+  await w.clock.advance(500)
+  expect(w.submitted).toEqual([])
+  await $.turn.complete({ turnId: 't1', reason: 'answer', answer: 'x\n🔊 Озвучити: Готово.', durationMs: 1, isAborted: false } as never)
+  expect(w.fs.has(`${HOME}\\speak.json`)).toBe(false)
+
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ text: /Голосовий мод вимкнено/ })).toBeDefined()
+  expect(await ui.find({ key: 'mute' })).toBeUndefined()
+  await ui.press({ key: 'power' })
+  await ui.unmount()
+  expect(JSON.parse(w.fs.get(CONTROL) ?? '{}')).toMatchObject({ enabled: true, speak: true })
+  expect(JSON.parse(w.fs.get(OWNER) ?? '{}').session).toBe('A') // увімкнули тут — голос сюди
+
+  w.fs.set(BUS, bus(T0 + 1500, 3, [{ seq: 3, kind: 'command', text: 'нова команда' }]))
+  await w.clock.advance(500)
+  expect(w.submitted).toEqual(['🎙 нова команда']) // стара (seq 2) не повторюється
+})
+
+test('/voice-toggle вимикає мод для всіх: enabled false + restart слухачу, злиттям з налаштуваннями', async ($, on) => {
+  const w = world(on, 'A', { [BUS]: bus(T0, 1, []), [CONTROL]: JSON.stringify({ speak: true, language: 'uk' }) })
+  await $.session.start(START)
+  await w.clock.advance(500)
+  const r = (await $.command.run({ command: 'voice-toggle' } as never)) as { text?: string }
+  expect(r.text).toContain('вимкнено')
+  const c = JSON.parse(w.fs.get(CONTROL) ?? '{}') as Record<string, unknown>
+  expect(c).toMatchObject({ enabled: false, speak: true, language: 'uk' })
+  expect(typeof c.restart).toBe('number')
+  expect(w.commands.some(x => x.name === 'voice-toggle')).toBe(true)
+
+  const again = (await $.command.run({ command: 'voice-toggle' } as never)) as { text?: string }
+  expect(again.text).toContain('увімкнено')
+  expect(JSON.parse(w.fs.get(CONTROL) ?? '{}')).toMatchObject({ enabled: true })
 })
 
 test('boot: невдалий перший запуск повторюється на наступному хуку, вдалий — виконується один раз', async ($, on) => {
