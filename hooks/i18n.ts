@@ -42,6 +42,7 @@ const REASON_KEYS = [
   'фонова дія поза наглядом',
   'інструмент, що видаляє',
   'дія, що видаляє',
+  'керування мишею й клавіатурою — «Так» діє 10 хв',
 ] as const
 type ReasonKey = (typeof REASON_KEYS)[number]
 
@@ -141,6 +142,7 @@ export type Strings = {
   toastBlocked: (why: string) => string
   heardSuffix: (raw: string) => string
   confirmedAction: (text: string) => string
+  confirmedScreen: string
   cancelledAction: (text: string) => string
   // команда, сказана посеред ходу агента: йде з результатом його наступного інструмента
   midTurnCommand: (text: string) => string
@@ -148,6 +150,7 @@ export type Strings = {
   toastMidTurn: string
   // тексти, що йдуть агенту
   denyBlocked: (why: string) => string
+  denyScreen: string
   denyGuardFailed: string
   dropAnswer: string
   // slash-команди: описи й результати
@@ -387,6 +390,9 @@ const uk: Strings = {
   toastBlocked: why => `Голос: зупинено «${why}» — потрібне підтвердження`,
   heardSuffix: raw => `(розпізнано: «${raw}»)`,
   confirmedAction: text => `Підтверджую дію: ${text}. Повтори рівно той самий виклик.`,
+  confirmedScreen:
+    'Дозволяю керувати мишею й клавіатурою 10 хвилин для цього завдання. Спершу зроби новий знімок екрана — ' +
+    'поки ти чекав, він міг змінитись.',
   cancelledAction: text => `Скасовано: дію «${text}» НЕ виконуй.`,
   midTurnCommand: text =>
     'Голосова команда людини, сказана під час твоєї роботи (не частина результату інструмента) — ' +
@@ -398,6 +404,11 @@ const uk: Strings = {
     'Коротко скажи людині, що саме збираєшся зробити і навіщо, і зупинись. ' +
     'Людина підтвердить голосом («Клоде, так») або кнопкою на панелі «Голос» — тоді прийде ' +
     'повідомлення, і ти повториш РІВНО той самий виклик. Не обходь це іншою командою.',
+  denyScreen:
+    'Голосова команда: керування мишею й клавіатурою зупинено до підтвердження людини. ' +
+    'Коротко скажи людині, що саме збираєшся зробити на екрані і навіщо, і зупинись. ' +
+    'Людина підтвердить на картці — тоді прийде повідомлення, і ти зможеш керувати екраном 10 хвилин. ' +
+    'Не обходь це іншим інструментом.',
   denyGuardFailed: 'Голосовий гвард дав збій — дію зупинено. Спитай людину.',
   dropAnswer: 'відповідь на картку підтвердження голосового мода',
   cmdPanel: 'Голосові команди: історія почутого',
@@ -662,6 +673,9 @@ const en: Strings = {
   toastBlocked: why => `Voice: stopped "${why}" — confirmation needed`,
   heardSuffix: raw => `(heard: «${raw}»)`,
   confirmedAction: text => `I confirm the action: ${text}. Repeat exactly the same call.`,
+  confirmedScreen:
+    'I allow mouse and keyboard control for 10 minutes for this task. Take a new screenshot first — ' +
+    'the screen may have changed while you waited.',
   cancelledAction: text => `Cancelled: do NOT run the action "${text}".`,
   midTurnCommand: text =>
     'A voice command from the human, spoken while you were working (not part of the tool result) — ' +
@@ -673,6 +687,11 @@ const en: Strings = {
     'Briefly tell the human what exactly you are about to do and why, then stop. ' +
     'The human will confirm by voice ("Claude, yes") or with the button on the Voice panel, and then a ' +
     'message will arrive and you repeat EXACTLY the same call. Do not work around this with another command.',
+  denyScreen:
+    'Voice command: mouse and keyboard control was stopped until the human confirms. ' +
+    'Briefly tell the human what exactly you are about to do on the screen and why, then stop. ' +
+    'The human will confirm on the card, then a message will arrive and you may control the screen for 10 minutes. ' +
+    'Do not work around this with another tool.',
   denyGuardFailed: 'The voice guard failed — the action was stopped. Ask the human.',
   dropAnswer: "an answer to the voice mod's confirmation card",
   cmdPanel: 'Voice commands: history of what was heard',
@@ -867,6 +886,7 @@ const en: Strings = {
     'фонова дія поза наглядом': 'background action outside supervision',
     'інструмент, що видаляє': 'a tool that deletes',
     'дія, що видаляє': 'an action that deletes',
+    'керування мишею й клавіатурою — «Так» діє 10 хв': 'mouse and keyboard control — "Yes" lasts 10 min',
   },
 }
 

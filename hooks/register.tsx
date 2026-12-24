@@ -22,7 +22,8 @@ import type { Lang, Slot } from './models'
 import { cleanForSpeech, findSpeakBlock, speakLang, speakSection, voiceOf, voiceOptions } from './speak'
 import type { SpeakLang } from './speak'
 import {
-  callKey,
+  SCREEN_KEY,
+  approvalKey,
   describeCall,
   destructiveReason,
   filterPrompt,
@@ -79,6 +80,7 @@ const CARD_SETTLE_MS = 1500 // свіжу картку кнопкою не пі�
 const GEN_TIMEOUT_MS = 10 * 60_000 // агент-генератор, що мовчить довше, вважаємо зниклим
 const ADD_TERM = 'mcp__voice-mod__add_term'
 const APPROVAL_MS = 120_000 // дозвіл на дію живе стільки, і лише на один виклик
+const SCREEN_APPROVAL_MS = 600_000 // дозвіл керувати екраном (computer use) — на всі кліки й ввід; число є і в текстах i18n
 const VOICE_MARK = '🎙'
 
 const status = atom({ plugin: 'voice-mod', key: 'status' } as const, {
@@ -973,7 +975,7 @@ async function approve($: EngineInterface, at?: number): Promise<void> {
   }
   if (p.key) approvals.set(p.key, await $.clock.now())
   await note($, t.noteAllowedAction(p.text))
-  submitVoice($, t, t.confirmedAction(p.text), null)
+  submitVoice($, t, p.key === SCREEN_KEY ? t.confirmedScreen : t.confirmedAction(p.text), null)
 }
 
 /** Дозволяє назавжди те, що на картці: команду (і схожі за змістом) чи інструмент цілком. */
@@ -1389,10 +1391,11 @@ export const register: Register = on => {
       // запис «Bash» чи «CronCreate», вписаний у control.json руками, гвард не відчиняє.
       const isAllowed = (await read($, settings)).allowed.some(a => a.kind === 'tool' && a.tool === e.tool)
       if (isAllowed && isRememberable(e.tool, args)) return next(e)
-      const key = callKey(e.tool, args)
+      const key = approvalKey(e.tool, args)
+      const isScreen = key === SCREEN_KEY
       const okAt = approvals.get(key)
-      if (okAt !== undefined && (await $.clock.now()) - okAt < APPROVAL_MS) {
-        approvals.delete(key) // дозвіл одноразовий
+      if (okAt !== undefined && (await $.clock.now()) - okAt < (isScreen ? SCREEN_APPROVAL_MS : APPROVAL_MS)) {
+        if (!isScreen) approvals.delete(key) // дозвіл одноразовий; картка на кожен клік була б непридатна
         return next(e)
       }
       const text = describeCall(e.tool, args)
@@ -1410,7 +1413,7 @@ export const register: Register = on => {
       }))
       const t = await strings($)
       $.ui.toast(t.toastBlocked(reasonText(t, why)))
-      return { deny: t.denyBlocked(reasonText(t, why)) }
+      return { deny: isScreen ? t.denyScreen : t.denyBlocked(reasonText(t, why)) }
     }
     const r = await guard()
     // Виклик плагіна ($.tool.call) контексту моделі не віддає — лише виклик рушія (моделі).
@@ -1490,7 +1493,10 @@ export const register: Register = on => {
     if (!e.agentId) {
       mainTurn = e.turnId
       if (e.text.trimStart().startsWith(VOICE_MARK)) await update($, guarded, () => true)
-      else if (isHumanNext) await update($, guarded, () => false)
+      else if (isHumanNext) {
+        await update($, guarded, () => false)
+        approvals.delete(SCREEN_KEY) // дозвіл був на голосове завдання — наступному потрібен свій
+      }
       isHumanNext = false
     }
     return next(e)

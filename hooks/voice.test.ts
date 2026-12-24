@@ -609,6 +609,63 @@ test('гвард: запис «Bash» у дозволеному (руками в
   expect(w.ran).toEqual([])
 })
 
+test('гвард: computer use у голосовому ході — одна картка на керування екраном, на 10 хв', { timeoutMs: 15000 }, async ($, on) => {
+  const w = world(on, 'A', {
+    [BUS]: bus(T0, 1, []),
+    [CONTROL]: '{"muted":true,"allowed":[{"kind":"tool","tool":"mcp__computer-use__left_click"}]}',
+  })
+  await $.session.start(START)
+  await w.clock.advance(500)
+  const cu = async (name: string, args: object = {}) =>
+    ((await $.tool.call({ tool: `mcp__computer-use__${name}`, ...args } as never)) as { deny?: string }).deny
+
+  await $.turn.start({ text: '🎙 відкрий Провідник', turnId: 't1' })
+  expect(await cu('screenshot')).toBeUndefined()
+  // Запис у control.json клік не відчиняє.
+  expect(await cu('left_click', { coordinate: [10, 20] })).toMatch(/керування мишею й клавіатурою зупинено/)
+  await $.turn.complete(done('t1'))
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ text: /«Так» діє 10 хв/ })).toBeDefined()
+  expect(await ui.find({ key: 'remember' })).toBeUndefined()
+  await w.clock.advance(2000)
+  await ui.press({ key: 'yes' })
+  await ui.unmount()
+  expect(w.submitted.at(-1)).toMatch(/^🎙 Дозволяю керувати мишею/)
+
+  // Дозвіл — на всі кліки й ввід, а не на один; термінала не стосується.
+  await $.turn.start({ text: w.submitted.at(-1) ?? '', turnId: 't2' })
+  expect(await cu('left_click', { coordinate: [30, 40] })).toBeUndefined()
+  expect(await cu('type', { text: 'привіт' })).toBeUndefined()
+  expect(((await $.tool.call({ tool: 'Bash', command: 'rm -rf a', description: 'x' } as never)) as { deny?: string }).deny).toMatch(/зупинено/)
+  await w.clock.advance(600_000)
+  expect(await cu('left_click', { coordinate: [30, 40] })).toMatch(/зупинено/)
+})
+
+test('гвард: набране людиною знімає дозвіл керувати екраном — наступному голосовому ходу потрібен свій', { timeoutMs: 15000 }, async ($, on) => {
+  const w = world(on, 'A', { [BUS]: bus(T0, 1, []), [CONTROL]: '{"muted":true}' })
+  await $.session.start(START)
+  await w.clock.advance(500)
+  const click = async () =>
+    ((await $.tool.call({ tool: 'mcp__computer-use__left_click', coordinate: [1, 2] } as never)) as { deny?: string }).deny
+  await $.turn.start({ text: '🎙 відкрий Провідник', turnId: 't1' })
+  expect(await click()).toMatch(/зупинено/)
+  await $.turn.complete(done('t1'))
+  await w.clock.advance(2000)
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'yes' })
+  await ui.unmount()
+  await $.turn.start({ text: w.submitted.at(-1) ?? '', turnId: 't2' })
+  expect(await click()).toBeUndefined()
+  await $.turn.complete(done('t2'))
+
+  await $.prompt.submit({ text: 'дякую', origin: { kind: 'composer' }, wait: false } as never)
+  await $.turn.start({ text: 'дякую', turnId: 't3' })
+  expect(await click()).toBeUndefined() // ручний хід гвард не чіпає
+  await $.turn.complete(done('t3'))
+  await $.turn.start({ text: '🎙 закрий вікно', turnId: 't4' })
+  expect(await click()).toMatch(/зупинено/)
+})
+
 test('⚙: «Дозволено без підтвердження» — список із ✕, порожній — підказка', { timeoutMs: 15000 }, async ($, on) => {
   const w = world(on, 'A', {
     [BUS]: bus(T0, 1, []),

@@ -20,9 +20,10 @@ sent to the chat as your prompt, marked 🎙. Speech is recognized **locally** b
 - **Safety**: an optional Claude model cleans the text and flags risky commands; destructive
   actions in a voice-started turn (deletions, irreversible git, sending data out, changes to
   settings or autostart, background and scheduled tasks) stop until you confirm with a button
-  or by typing. In safe mode (default) voice cannot confirm them. Tick «☐ Don't ask again» on
+  or by typing. Computer use (mouse and keyboard control of your apps) asks once: «Yes» allows it
+  for 10 minutes or until you type a message; screenshots are free. In safe mode (default) voice cannot confirm them. Tick «☐ Don't ask again» on
   the card and press «Yes» to stop asking: a command is then allowed together with ones similar
-  in meaning (the filter model judges), a tool (not a terminal command) with any arguments.
+  in meaning (the filter model judges), a tool (not a terminal command or computer use) with any arguments.
   The list is in the settings, under *Safety and chats*, with ✕ to remove an entry.
 - **Chat routing**: the status row names the chat that listens («Voice → «Bot»»), and so does
   the live transcript, before the command is sent. Mode **Auto** — voice follows the chat you
