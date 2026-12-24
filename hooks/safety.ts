@@ -184,6 +184,23 @@ const DESTRUCTIVE_TOOL_NAME = /delete|remove|drop|destroy|purge|wipe|erase|unpub
 const RISKY_MCP = /set_|setting|permission|schedul|cron|trigger|archive|clear|send|post|publish|move_to_cloud|start_session|stop_session/i
 // Вбудовані, що діють після кінця ходу чи за розкладом — поза наглядом гварда.
 const DEFERRED_TOOLS = new Set(['CronCreate', 'RemoteTrigger', 'ScheduleWakeup', 'Workflow'])
+
+/**
+ * Керування екраном (computer use): `mcp__computer-use__*` у застосунку, `mcp__remote-devices__computer_*`
+ * у хмарній сесії. У виклику лише координати чи клавіша — що саме натискають, гвард не бачить, тож
+ * картка одна на керування загалом. Вільні лише ті, що нічого не натискають і не вводять (і запит
+ * доступу — на нього питає сам застосунок); незнайома назва — керування.
+ */
+const SCREEN_TOOL = /^mcp__(?:computer-use__(?:computer_)?|remote-devices__computer_)(.+)$/i
+const SCREEN_PASSIVE = new Set([
+  'screenshot', 'app_screenshot', 'zoom', 'app_zoom', 'wait', 'cursor_position', 'mouse_move', 'scroll', 'app_scroll',
+  'switch_display', 'open_application', 'list_apps', 'list_granted_applications', 'read_clipboard',
+  'request_access', 'resolve_access', 'request_full_control',
+])
+const SCREEN_REASON = 'керування мишею й клавіатурою — «Так» діє 10 хв'
+/** Ключ дозволу на керування екраном: один на всі його виклики. */
+export const SCREEN_KEY = 'screen-control'
+
 const META = new Set(['tool', 'tool_use_id', 'consent', 'agentId', 'requestMeta'])
 
 /** Аргументи виклику без службових полів — для ключа дозволу й опису. */
@@ -198,6 +215,11 @@ export function callKey(tool: string, e: Record<string, unknown>): string {
   return `${tool}:${JSON.stringify(callArgs(e))}`
 }
 
+/** Ключ, під яким питають і шукають дозвіл гварда: керування екраном — спільний, решта — точний виклик. */
+export function approvalKey(tool: string, e: Record<string, unknown>): string {
+  return destructiveReason(tool, e) === SCREEN_REASON ? SCREEN_KEY : callKey(tool, e)
+}
+
 /** Короткий людський опис виклику для картки підтвердження. */
 export function describeCall(tool: string, e: Record<string, unknown>): string {
   const a = callArgs(e)
@@ -210,11 +232,12 @@ export function describeCall(tool: string, e: Record<string, unknown>): string {
  * Чи можна дозволити інструмент назавжди (☑ «Не питати більше» на картці дії). Термінал — ні:
  * шаблон команди або надто широкий, або ніколи не повторюється. Фонове й відкладене — ні: воно
  * поза наглядом. Захищені шляхи — ні: інакше голос дозволив би собі вимкнути власний захист.
+ * Керування екраном — ні: «клікати будь-куди назавжди» так само широке, як термінал.
  */
 export function isRememberable(tool: string, e: Record<string, unknown>): boolean {
   if (tool === 'Bash' || tool === 'PowerShell') return false
   const why = destructiveReason(tool, e)
-  return why !== BACKGROUND_REASON && why !== PROTECTED_REASON
+  return why !== BACKGROUND_REASON && why !== PROTECTED_REASON && why !== SCREEN_REASON
 }
 
 const BACKGROUND_REASON = 'фонова дія поза наглядом'
@@ -237,6 +260,8 @@ export function destructiveReason(tool: string, e: Record<string, unknown>): str
     const path = String(e.file_path ?? e.notebook_path ?? '')
     return PROTECTED_PATH.test(path) ? PROTECTED_REASON : null
   }
+  const screen = SCREEN_TOOL.exec(tool)?.[1]
+  if (screen) return SCREEN_PASSIVE.has(screen.toLowerCase()) ? null : SCREEN_REASON
   if (DESTRUCTIVE_TOOL_NAME.test(tool)) return 'інструмент, що видаляє'
   if (tool.startsWith('mcp__') && RISKY_MCP.test(tool)) return 'зміна налаштувань, прав чи надсилання назовні'
   const action = typeof e.action === 'string' ? e.action : ''

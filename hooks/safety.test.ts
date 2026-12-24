@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { callKey, destructiveReason, filterSystem, isNo, isRememberable, isYes, localRisk, parseFilterReply } from './safety'
+import { SCREEN_KEY, approvalKey, callKey, destructiveReason, filterSystem, isNo, isRememberable, isYes, localRisk, parseFilterReply } from './safety'
 
 test('«так» і «ні» — короткі відповіді, а не нові команди', () => {
   for (const t of ['так', 'Так.', 'так, видаляй', 'давай', 'ok', 'Підтверджую!']) expect(isYes(t)).toBe(true)
@@ -136,6 +136,32 @@ test('фонове, заплановане й MCP-налаштування — �
   expect(destructiveReason('mcp__ccd_settings__set_setting', {})).not.toBeNull()
   expect(destructiveReason('Agent', { prompt: 'x' })).toBeNull()
   expect(destructiveReason('mcp__ccd_session_mgmt__list_sessions', {})).toBeNull()
+})
+
+test('computer use: клік і ввід — з підтвердженням, знімки й доступ — вільно', () => {
+  for (const p of ['mcp__computer-use__', 'mcp__remote-devices__computer_']) {
+    for (const n of ['left_click', 'right_click', 'double_click', 'left_click_drag', 'left_mouse_down', 'type', 'key', 'hold_key',
+      'app_click', 'app_type', 'app_menu', 'write_clipboard', 'щось_нове']) {
+      expect(destructiveReason(p + n, { coordinate: [1, 2] })).toMatch(/керування мишею/)
+      expect(isRememberable(p + n, {})).toBe(false)
+    }
+    for (const n of ['screenshot', 'app_screenshot', 'zoom', 'wait', 'scroll', 'mouse_move', 'open_application', 'list_apps',
+      'list_granted_applications', 'request_access'])
+      expect(destructiveReason(p + n, {})).toBeNull()
+  }
+  // Пакет дій — теж керування, і локально, і в хмарі.
+  expect(destructiveReason('mcp__computer-use__computer_batch', { actions: [] })).toMatch(/керування мишею/)
+  expect(destructiveReason('mcp__remote-devices__computer_batch', { actions: [] })).toMatch(/керування мишею/)
+  expect(destructiveReason('mcp__remote-devices__computer_resolve_access', {})).toBeNull()
+  // Сусідні інструменти того самого сервера — не керування екраном.
+  expect(destructiveReason('mcp__remote-devices__list_devices', {})).toBeNull()
+})
+
+test('computer use: дозвіл спільний на керування екраном, для решти — точний виклик', () => {
+  expect(approvalKey('mcp__computer-use__left_click', { coordinate: [1, 2] })).toBe(SCREEN_KEY)
+  expect(approvalKey('mcp__computer-use__type', { text: 'a' })).toBe(SCREEN_KEY)
+  expect(approvalKey('mcp__computer-use__type', { text: 'a', run_in_background: true })).not.toBe(SCREEN_KEY)
+  expect(approvalKey('Bash', { command: 'rm a' })).toBe(callKey('Bash', { command: 'rm a' }))
 })
 
 test('дозвіл прив’язаний до точного виклику', () => {
